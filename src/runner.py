@@ -28,6 +28,7 @@ import simpy
 
 try:
     from . import config, geometria
+    from .configuraciones import X0, construir_configuracion
     from .distribuciones import MUESTREO
     from .jornada import Jornada
 except ImportError:  # permite ejecutar desde src/
@@ -60,7 +61,7 @@ class Sistema:
         return metricas.calcular_medidas(self)
 
 
-def ensamblar_simulador(env, rng, jornada, log) -> Sistema:
+def ensamblar_simulador(env, rng, jornada, log, x=X0) -> Sistema:
     """Construye y conecta todos los subsistemas de una réplica."""
     if __package__:   # los errores de importación reales no se enmascaran
         from .maquinas import SistemaMaquinas
@@ -73,17 +74,21 @@ def ensamblar_simulador(env, rng, jornada, log) -> Sistema:
         from insumos import SistemaInsumos
         from llegadas import iniciar_llegadas
 
+    alternativa = construir_configuracion(x)
+
     sistema = Sistema(env, rng, jornada, log)
+    sistema.x = tuple(x)
+    sistema.costo_compra = alternativa["costo_compra"]
     sistema.maquinas = SistemaMaquinas(
         env, rng, geometria=geometria, muestreo=MUESTREO, log=log,
-        celdas_por_tipo=config.CELDAS_POR_TIPO, prob_falla=config.PROB_FALLA,
+        celdas_por_tipo=alternativa["celdas"], prob_falla=config.PROB_FALLA,
         tiempo_cierre=config.T_CIERRE,
     )
     sistema.personal = SistemaPersonal(
         env, rng, geometria, MUESTREO, log=log, jornada=jornada,
-        n_recepcionistas=config.DOTACION["R"],
-        n_entrenadores=config.DOTACION["PT"],
-        n_tecnicos=config.DOTACION["M"],
+        n_recepcionistas=alternativa["dotacion"]["R"],
+        n_entrenadores=alternativa["dotacion"]["PT"],
+        n_tecnicos=alternativa["dotacion"]["M"],
         tiempo_cierre=config.T_CIERRE,
         limite_admision=config.T_ULTIMA_ADMISION,
     )
@@ -103,15 +108,21 @@ def _crear_log(ruta: str, replicacion: int):
 
 
 def simular_replica(semilla: int, replicacion: int = 1, log=None,
-                    ensamblar=ensamblar_simulador) -> dict:
+                    ensamblar=ensamblar_simulador, x=X0) -> dict:
     """Corre una jornada completa y devuelve sus medidas de desempeño."""
     env = simpy.Environment()
     rng = np.random.default_rng(semilla)
     if log is not None and hasattr(log, "vincular"):
         log.vincular(env)   # el log fecha con env.now los eventos sin event_time
     try:
-        jornada = Jornada(env)
-        sistema = ensamblar(env, rng, jornada, log)
+        alternativa = construir_configuracion(x)
+        n_trabajadores = sum(alternativa["dotacion"].values())
+
+        jornada = Jornada(env, n_trabajadores=n_trabajadores)
+        if ensamblar is ensamblar_simulador:
+            sistema = ensamblar(env, rng, jornada, log, x=x)
+        else:
+            sistema = ensamblar(env, rng, jornada, log)
 
         limite = env.timeout(config.T_MAX_REPLICA)
         env.run(until=env.any_of([jornada.evento_fin, limite]))
@@ -131,7 +142,9 @@ def simular(n_replicas: int = config.N_REPLICAS_VALIDACION,
             log_activo: bool = config.LOG_ACTIVO,
             replica_log: int = config.REPLICA_LOG,
             ruta_log: str = config.ARCHIVO_LOG,
-            ensamblar=ensamblar_simulador) -> list[dict]:
+            ensamblar=ensamblar_simulador,
+            x=X0) -> list[dict]:
+
     """Corre n_replicas réplicas; la réplica i usa la semilla semilla_base + i."""
     resultados = []
     for i in range(n_replicas):
@@ -140,7 +153,7 @@ def simular(n_replicas: int = config.N_REPLICAS_VALIDACION,
         if log_activo and replicacion == replica_log:
             log = _crear_log(ruta_log, replicacion)
         resultados.append(
-            simular_replica(semilla_base + i, replicacion, log, ensamblar)
+            simular_replica(semilla_base + i, replicacion, log, ensamblar, x=x)
         )
     return resultados
 
@@ -164,10 +177,15 @@ def main(argv=None) -> None:
                    help="réplica que se registra en el log")
     p.add_argument("--log-salida", default=config.ARCHIVO_LOG)
     p.add_argument("--salida", default=config.ARCHIVO_RESULTADOS)
+    p.add_argument("--x", type=int, nargs=6, default=X0,
+               help="Configuración: h_R h_PT h_M z_ap z_re z_pr")
+
     args = p.parse_args(argv)
 
     resultados = simular(args.replicas, args.semilla, args.log,
-                         args.replica_log, args.log_salida)
+                        args.replica_log, args.log_salida,
+                     x=tuple(args.x))
+
     guardar_csv(resultados, args.salida)
     print(f"{len(resultados)} réplicas guardadas en {args.salida}")
 

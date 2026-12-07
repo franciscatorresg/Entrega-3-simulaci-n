@@ -85,6 +85,8 @@ class DatosReplica:
     fallas: list[Any] = field(default_factory=list)
     n_cierre: int = 0
     t_post: float = 0.0
+    dotacion: dict = field(default_factory=lambda: dict(config.DOTACION))
+    costo_compra: float = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -258,7 +260,7 @@ def costos(d: DatosReplica) -> dict:
     # personal: jornada ordinaria de toda la dotación + horas extra por trabajador,
     # redondeadas hacia arriba individualmente
     c_pers = config.HORAS_ORDINARIAS * sum(
-        config.COSTO_ORDINARIO_H[g] * n for g, n in config.DOTACION.items())
+        config.COSTO_ORDINARIO_H[g] * n for g, n in d.dotacion.items())
     for w in d.trabajadores:
         h_ext = max(0.0, (w.t_salida - d.T) / 60.0)
         c_pers += config.COSTO_EXTRA_H[w.grupo] * math.ceil(h_ext)
@@ -276,7 +278,8 @@ def costos(d: DatosReplica) -> dict:
     c_exp = sum(config.COSTO_EXPERIENCIA[u.perfil] * u.insatisfaccion
                 for u in d.usuarios if u.admitido)
     return {"pers": c_pers, "ins": c_ins, "maq": c_maq,
-            "fallas": c_fallas, "rech": c_rech, "exp": c_exp}
+            "fallas": c_fallas, "rech": c_rech, "exp": c_exp,
+            "compra": d.costo_compra}
 
 
 def medidas_cierre_costos(d: DatosReplica) -> dict:
@@ -321,5 +324,10 @@ def calcular_medidas(sistema) -> dict:
         fallas=list(sistema.maquinas.fallas),
         n_cierre=jornada.usuarios_al_cierre or 0,
         t_post=jornada.t_post,
-    )
+        dotacion={
+            g: sum(1 for w in sistema.personal.trabajadores if w.grupo == g)
+            for g in config.DOTACION
+        },
+        costo_compra=getattr(sistema, "costo_compra", 0.0),
+        )
     return calcular_medidas_desde_datos(datos)

@@ -421,14 +421,19 @@ class Usuario:
         maquinas = self.sistema.maquinas
         es_cardio = ejercicio is None        # cardio: trotadora, espera en W^card
         tipo = "treadmill" if es_cardio else ejercicio.maquina
-        esperado = 0.0                       # espera acumulada en este intento
+        esperado = 0.0  # espera acumulada en este intento
+        destino_reasignado = None                       # espera acumulada en este intento
         while True:
             if self._debe_salir():
                 return None                  # permanencia máxima o cierre: no sigue esperando
             restante = tolerancia - esperado
             if restante < EPS_TIEMPO:
                 restante = 0.0               # agotada (evita esperas de 1e-15 min)
-            unidad = self._elegir_unidad(tipo)
+            if destino_reasignado is not None:
+                unidad = destino_reasignado
+                destino_reasignado = None
+            else:
+                unidad = self._elegir_unidad(tipo)
 
             # (a) Todas las unidades del tipo fuera de servicio
             if unidad is None:
@@ -476,14 +481,16 @@ class Usuario:
             esperado += espera
 
             unidad_asignada, _, motivo = asignacion.value
+
+            if motivo == "reasignada":
+                destino_reasignado = unidad_asignada
+                continue
+
             if motivo == "concedida" and self._debe_salir():
                 # se la concedieron justo al llegar al límite: no inicia el ejercicio
                 maquinas.finalizar_uso(unidad_asignada, self, 0.0)
                 return None
             if motivo == "concedida":
-                # Si fue reasignado por una falla, camina a la nueva unidad (supuesto:
-                # la unidad queda asignada mientras camina; el traslado no es espera)
-                yield from self._caminar(unidad_asignada.celda)
                 return unidad_asignada
             if motivo == "sin_unidad_operativa":
                 continue                     # la unidad falló y no hay otra: regla del perfil

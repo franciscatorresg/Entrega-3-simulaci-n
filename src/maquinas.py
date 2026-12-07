@@ -257,14 +257,21 @@ class SistemaMaquinas:
                                                          "sin_unidad_operativa"))
                 continue
             destino = min(destinos, key=lambda u: (
-                self._carga(u), self._distancia(averiada.celda, u.celda), u.celda))
-            solicitud.unidad = destino
+                len([s for s in u.cola if not s.cancelada]),
+                self._distancia(averiada.celda, u.celda),
+                u.unit_id
+            ))
+            solicitud.unidad = None
             solicitud.celda_origen = averiada.celda
-            if destino.estado == "libre" and not destino.cola:
-                self._asignar(destino, solicitud)
-            else:
-                destino.cola.append(solicitud)
-                self._registrar_cola(destino.tipo)
+
+            # Notificar al usuario que debe desplazarse a otra máquina.
+            # No reservar la máquina ni incorporarlo todavía a su cola.
+            if not solicitud.evento_asignacion.triggered:
+                solicitud.evento_asignacion.succeed((
+                    destino,
+                    self.env.now - solicitud.t_llegada,
+                    "reasignada"
+                ))
             registrar(self.log, "machine_queue_reassigned", event_time=self.env.now,
                       resource=averiada.tipo, unit_id=averiada.unit_id,
                       user_id=self._user_id(solicitud.usuario), outcome="reassigned",
