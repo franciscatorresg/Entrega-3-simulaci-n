@@ -1,0 +1,26 @@
+PARTE 2.d — RANKING & SELECTION (RINOTT)
+==========================================================
+Alfa: 0.05
+Zona de indiferencia: $10,000 CLP por jornada
+Piloto: n0=50 por sistema
+Sistemas: k=4
+Constante h: 3.074 (tabla de Rinott, alfa=0.05, n0=50, k=4)
+Estimador de costo: E2, post-estratificacion por N.
+Muestras independientes entre sistemas; no se utilizaron CRN.
+Semillas nuevas y disjuntas de las etapas anteriores.
+Jornadas fisicas totales R&S: 876
+
+CONFIGURACIONES COMPARADAS:
+BASE: x=(0, 0, 0, 0, 0, 0), n=171, C_E2=$986,356.14
+C02: x=(0, 0, 0, 0, 4, 2), n=209, C_E2=$984,289.89
+C01: x=(0, 0, 0, 3, 1, 0), n=208, C_E2=$984,330.79
+C09: x=(0, 0, 0, 2, 5, 0), n=288, C_E2=$984,060.72
+
+CONFIGURACION SELECCIONADA: C09
+x=(0, 0, 0, 2, 5, 0)
+Costo E2 final=$984,060.72 CLP/jornada
+
+La seleccion se realiza minimizando el costo promedio final.
+Los intervalos MCB se incluyen en resultados_finales.csv.
+La zona delta define diferencias de costo menores a ese umbral como
+practicamente despreciables para el procedimiento de seleccion.

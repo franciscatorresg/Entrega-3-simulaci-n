@@ -1,0 +1,2 @@
+n_real,n_sim,media_real,media_sim,sd_real,sd_sim,U,p_mw,rechaza_mw,dif,ic_inf,ic_sup,gl,rechaza_ic,validada,indicador,semilla_inicial,semilla_final,configuracion
+300,300,982605.1764370501,982818.9577279212,61789.630431164325,62890.0906224671,45091.0,0.9658114545384557,False,-213.7812908710912,-10210.681547010152,9783.11896526797,597.8137418644653,False,True,C_tot,1000000,1000299,"(0, 0, 0, 0, 0, 0)"

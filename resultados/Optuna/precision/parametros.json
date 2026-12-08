@@ -1,0 +1,27 @@
+{
+    "metodo": "Optuna TPE",
+    "nombre_corrida": "precision",
+    "d_base": 0.12048064783849688,
+    "presupuesto_busqueda": 4000,
+    "n_jornadas_por_evaluacion": 50,
+    "n_evaluaciones": 80,
+    "temperatura": null,
+    "penalizacion": 10000000,
+    "semilla_inicio": 4000000,
+    "semilla_final": 4003999,
+    "semilla_tpe": 123,
+    "n_startup_trials": 10,
+    "procesos": 1,
+    "jornadas_consumidas": 4000,
+    "configuraciones_distintas": 43,
+    "candidatos_factibles": 3,
+    "mejor_configuracion_factible": [
+        0,
+        0,
+        0,
+        2,
+        4,
+        4
+    ],
+    "mejor_costo_factible": 971003.5816803528
+}

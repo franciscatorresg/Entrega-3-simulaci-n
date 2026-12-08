@@ -1,0 +1,13 @@
+corrida_origen,metodo,fase,x,h_R,h_PT,h_M,z_ap,z_re,z_pr,C_busqueda,D_busqueda,n_busqueda,origenes,metodos_origen,fases_origen
+SA_exploracion,SA,exploracion,"(0, 0, 0, 3, 1, 0)",0,0,0,3,1,0,953469.1731977272,0.0960849368443351,30,SA_exploracion,SA,exploracion
+SA_exploracion,SA,exploracion,"(0, 0, 0, 0, 4, 2)",0,0,0,0,4,2,964533.8143758918,0.0953117897049997,30,SA_exploracion,SA,exploracion
+SA_exploracion,SA,exploracion,"(0, 0, 0, 1, 2, 1)",0,0,0,1,2,1,966408.198418154,0.0857302627631531,20,SA_exploracion,SA,exploracion
+Optuna_exploracion,Optuna TPE,exploracion,"(0, 0, 0, 4, 4, 4)",0,0,0,4,4,4,970659.3928666264,0.0883825169162638,10,Optuna_exploracion,Optuna TPE,exploracion
+Optuna_exploracion,Optuna TPE,exploracion,"(0, 0, 0, 0, 0, 1)",0,0,0,0,0,1,970969.2782662716,0.1155355061513468,10,Optuna_exploracion,Optuna TPE,exploracion
+Optuna_precision,Optuna TPE,precision,"(0, 0, 0, 2, 4, 4)",0,0,0,2,4,4,971003.5816803528,0.0888562117703889,50,Optuna_precision,Optuna TPE,precision
+Optuna_exploracion,Optuna TPE,exploracion,"(0, 0, 0, 5, 4, 3)",0,0,0,5,4,3,972776.667603068,0.0899086983923901,40,Optuna_exploracion,Optuna TPE,exploracion
+Optuna_precision,Optuna TPE,precision,"(0, 0, 0, 5, 2, 4)",0,0,0,5,2,4,985186.9257380028,0.0893844604916397,100,Optuna_precision,Optuna TPE,precision
+Optuna_precision,Optuna TPE,precision,"(0, 0, 0, 2, 5, 0)",0,0,0,2,5,0,985505.2186324522,0.0982184346870761,50,Optuna_precision,Optuna TPE,precision
+SA_precision,SA,precision,"(1, 0, 0, 0, 4, 0)",1,0,0,0,4,0,1046776.3635112288,0.105418525314878,150,SA_precision,SA,precision
+SA_precision,SA,precision,"(1, 0, 0, 2, 5, 0)",1,0,0,2,5,0,1048751.8941515628,0.0944484854841898,100,SA_precision,SA,precision
+SA_precision,SA,precision,"(1, 0, 0, 3, 5, 4)",1,0,0,3,5,4,1051667.6762247314,0.0881699263478667,100,SA_precision,SA,precision

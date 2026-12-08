@@ -1,0 +1,5 @@
+corrida,metodo,fase,presupuesto_jornadas,jornadas_consumidas,evaluaciones,configuraciones_distintas,configuraciones_factibles,mejor_costo_factible,mejor_x_factible,evaluaciones_con_historial,mejor_costo_factible_observado_en_historial
+SA_exploracion,SA,exploracion,4000,4000,200,146,146,953469.1731977272,"(0, 0, 0, 3, 1, 0)",0,
+SA_precision,SA,precision,4000,4000,40,34,34,991997.257484318,"(0, 0, 0, 0, 0, 0)",40,
+Optuna_exploracion,Optuna TPE,exploracion,4000,4000,400,150,150,970659.3928666264,"(0, 0, 0, 4, 4, 4)",400,945313.7836642512
+Optuna_precision,Optuna TPE,precision,4000,4000,80,43,43,971003.5816803528,"(0, 0, 0, 2, 4, 4)",80,971003.5816803528
