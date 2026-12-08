@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Ranking & Selection de la Parte 2.d mediante el procedimiento de Rinott.
+Parte 2.d — Ranking & Selection mediante Rinott, conservando el estimador E2.
 
-- Selecciona automaticamente los tres candidatos factibles con menor costo
-  reestimado en la verificacion de 2.c, mas la configuracion base.
-- Usa observaciones nuevas e independientes de busqueda y verificacion.
-- Usa el evaluador comun y el estimador E2 (post-estratificacion por N).
-- No utiliza CRN: Rinott requiere sistemas independientes.
+Unidad experimental de Rinott:
+    Una observación = estimación E2 de C_tot obtenida sobre un bloque
+    independiente de 50 jornadas simuladas.
 
-Ejecutar desde la raiz del proyecto:
+Diseño:
+    - 4 sistemas: base + 3 candidatos factibles de menor costo en 2.c.
+    - n0 = 10 bloques piloto por sistema.
+    - 50 jornadas por bloque.
+    - alpha = 0.05, delta = $10.000 CLP/jornada.
+    - h = 3.476, tabla 8.3 de Bank (1998), para n0=10, k=4, alpha=0.05.
+    - Sin CRN; semillas independientes y disjuntas entre sistemas y etapas.
+
+Ejecutar desde la raíz del proyecto:
     python3 ranking_seleccion.py
 """
 
@@ -24,23 +30,28 @@ import pandas as pd
 
 
 # ---------------------------------------------------------------------
-# PARAMETROS DEL EXPERIMENTO
+# PARÁMETROS DEL DISEÑO
 # ---------------------------------------------------------------------
 
 ALFA = 0.05
-DELTA_CLP = 10_000.0       # Zona de indiferencia: aprox. 1% del costo base
-N0 = 50                    # Tamano piloto; n0 >= 10 segun el capitulo 8
-K_SISTEMAS = 4             # Base + tres candidatos
-H_RINOTT = 3.074           # Tabla 8.3 Bank (1998), alfa=0.05, n0=50, k=4
-SEMILLA_INICIAL = 6_000_000
+DELTA_CLP = 10_000.0
+N0_BLOQUES = 10
+JORNADAS_POR_BLOQUE = 50
+K_SISTEMAS = 4
+
+# Tabla 8.3 de Bank (1998), Capítulo 8:
+# alpha=0.05, n0=10, k=4.
+H_RINOTT = 3.476
+
+SEMILLA_INICIAL = 7_000_000
 PROCESOS = 1
 
-NOMBRE_CARPETA_2C = "2c_verificacion"
-NOMBRE_CARPETA_SALIDA = "2d_ranking_seleccion"
+CARPETA_2C = "2c_verificacion"
+CARPETA_SALIDA = "2d_ranking_seleccion"
 
 
 # ---------------------------------------------------------------------
-# RUTAS E IMPORTACION DEL EVALUADOR
+# RUTAS E IMPORTACIONES
 # ---------------------------------------------------------------------
 
 ROOT = Path(__file__).resolve().parent
@@ -53,55 +64,50 @@ try:
 except Exception as exc:
     raise RuntimeError(
         "No pude importar evaluador.py o src/configuraciones.py. "
-        "Deja ranking_seleccion.py en la raiz del proyecto, junto a "
-        "evaluador.py y la carpeta src."
+        "Deja este archivo en la raíz del proyecto, junto a evaluador.py "
+        "y la carpeta src."
     ) from exc
 
 
-def buscar_archivo(nombre: str) -> Path:
-    """Busca un CSV de 2.c en las ubicaciones habituales del proyecto."""
-    candidatos = [
-        ROOT / "resultados" / NOMBRE_CARPETA_2C / nombre,
+def buscar_csv_2c(nombre: str) -> Path:
+    rutas = [
+        ROOT / "resultados" / CARPETA_2C / nombre,
+        ROOT / CARPETA_2C / nombre,
         ROOT / "resultados_2c" / nombre,
-        ROOT / NOMBRE_CARPETA_2C / nombre,
     ]
-    for ruta in candidatos:
+    for ruta in rutas:
         if ruta.exists():
             return ruta
 
-    # Respaldo: buscar recursivamente, excluyendo carpetas de entorno.
     encontrados = []
     for ruta in ROOT.rglob(nombre):
-        partes = set(ruta.parts)
-        if ".venv" in partes or "venv" in partes or "__pycache__" in partes:
+        if any(p in {".venv", "venv", "__pycache__"} for p in ruta.parts):
             continue
         encontrados.append(ruta)
 
     if encontrados:
-        # Preferir una ruta dentro de "resultados".
         encontrados.sort(
             key=lambda p: (0 if "resultados" in p.parts else 1, len(p.parts))
         )
         return encontrados[0]
 
     raise FileNotFoundError(
-        f"No encuentro {nombre}. Debe estar en resultados/2c_verificacion "
-        "o resultados_2c."
+        f"No encuentro {nombre}. Revisa que los resultados de 2.c estén "
+        "en resultados/2c_verificacion/."
     )
 
 
-def carpeta_salida() -> Path:
-    ruta = ROOT / "resultados" / NOMBRE_CARPETA_SALIDA
-    ruta.mkdir(parents=True, exist_ok=True)
-    return ruta
+def crear_carpeta_salida() -> Path:
+    salida = ROOT / "resultados" / CARPETA_SALIDA
+    salida.mkdir(parents=True, exist_ok=True)
+    return salida
 
 
 # ---------------------------------------------------------------------
-# CONTROL DE SEMILLAS
+# SEMILLAS: EVITAR REUTILIZAR CUALQUIER SEMILLA REGISTRADA
 # ---------------------------------------------------------------------
 
 def semillas_ya_utilizadas() -> set[int]:
-    """Lee columnas 'semilla' existentes en CSV del proyecto para no repetirlas."""
     usadas: set[int] = set()
     carpetas = [ROOT / "resultados", ROOT / "resultados_2c"]
     vistos: set[Path] = set()
@@ -116,18 +122,16 @@ def semillas_ya_utilizadas() -> set[int]:
             try:
                 df = pd.read_csv(archivo, usecols=lambda c: c == "semilla")
                 if "semilla" in df.columns:
-                    vals = pd.to_numeric(df["semilla"], errors="coerce").dropna()
-                    usadas.update(vals.astype("int64").tolist())
-            except (ValueError, pd.errors.EmptyDataError, UnicodeDecodeError):
-                continue
+                    valores = pd.to_numeric(
+                        df["semilla"], errors="coerce"
+                    ).dropna()
+                    usadas.update(valores.astype("int64").tolist())
             except Exception:
-                # Un CSV ajeno o mal formado no debe impedir el procedimiento.
                 continue
     return usadas
 
 
-def siguiente_rango_libre(usadas: set[int], inicio: int, cantidad: int) -> int:
-    """Devuelve el primer inicio de rango consecutivo que no colisiona."""
+def primer_rango_libre(usadas: set[int], inicio: int, cantidad: int) -> int:
     candidato = inicio
     while any(s in usadas for s in range(candidato, candidato + cantidad)):
         candidato += cantidad
@@ -135,62 +139,69 @@ def siguiente_rango_libre(usadas: set[int], inicio: int, cantidad: int) -> int:
 
 
 # ---------------------------------------------------------------------
-# SELECCION DEL CONJUNTO DE SISTEMAS
+# SELECCIÓN DE SISTEMAS A PARTIR DE LA VERIFICACIÓN 2.c
 # ---------------------------------------------------------------------
 
-def cargar_sistemas() -> tuple[list[dict], pd.DataFrame]:
-    ruta_ic = buscar_archivo("intervalos_simultaneos_2c.csv")
-    ruta_muestras = buscar_archivo("resumen_muestras_2c.csv")
+def cargar_sistemas() -> list[dict]:
+    ruta_ic = buscar_csv_2c("intervalos_simultaneos_2c.csv")
+    ruta_resumen = buscar_csv_2c("resumen_muestras_2c.csv")
 
     ic = pd.read_csv(ruta_ic)
-    muestras = pd.read_csv(ruta_muestras)
+    resumen = pd.read_csv(ruta_resumen)
 
-    requeridas_ic = {"etiqueta", "x", "factibilidad_respaldada"}
-    requeridas_m = {"etiqueta", "x", "C_tot_estimado"}
-    if not requeridas_ic.issubset(ic.columns):
+    columnas_ic = {"etiqueta", "x", "factibilidad_respaldada"}
+    columnas_resumen = {"etiqueta", "x", "C_tot_estimado"}
+
+    if not columnas_ic.issubset(ic.columns):
         raise ValueError(
-            f"{ruta_ic} no contiene las columnas requeridas: {requeridas_ic}"
+            f"Faltan columnas en {ruta_ic}: {columnas_ic - set(ic.columns)}"
         )
-    if not requeridas_m.issubset(muestras.columns):
+    if not columnas_resumen.issubset(resumen.columns):
         raise ValueError(
-            f"{ruta_muestras} no contiene las columnas requeridas: {requeridas_m}"
+            f"Faltan columnas en {ruta_resumen}: "
+            f"{columnas_resumen - set(resumen.columns)}"
         )
 
+    mapa_bool = {
+        "true": True, "1": True, "yes": True,
+        "false": False, "0": False,
+    }
     ic["factibilidad_respaldada"] = (
         ic["factibilidad_respaldada"]
-        .astype(str).str.strip().str.lower()
-        .map({"true": True, "1": True, "yes": True, "false": False, "0": False})
+        .astype(str).str.strip().str.lower().map(mapa_bool)
     )
     if ic["factibilidad_respaldada"].isna().any():
-        raise ValueError("No pude interpretar la columna factibilidad_respaldada.")
+        raise ValueError("No se pudo interpretar factibilidad_respaldada.")
 
-    # Solo candidatos (no BASE) cuya factibilidad quedó respaldada en 2.c.
-    factibles = ic[ic["factibilidad_respaldada"] & (ic["etiqueta"] != "BASE")].copy()
-    verificados = muestras[muestras["etiqueta"] != "BASE"].copy()
+    factibles = ic[
+        ic["factibilidad_respaldada"] & (ic["etiqueta"] != "BASE")
+    ].copy()
+    candidatos = resumen[resumen["etiqueta"] != "BASE"].copy()
 
     tabla = factibles.merge(
-        verificados[["etiqueta", "x", "C_tot_estimado"]],
+        candidatos[["etiqueta", "x", "C_tot_estimado"]],
         on=["etiqueta", "x"],
         how="inner",
         validate="one_to_one",
     )
+
     if len(tabla) < 3:
         raise ValueError(
             f"Solo hay {len(tabla)} candidatos con factibilidad respaldada "
-            "y costo verificado; se necesitan al menos tres para este diseño."
+            "y costo de verificación. Se requieren al menos tres."
         )
 
-    # Los tres mejores se determinan con el costo de la verificacion independiente
-    # de 2.c, no con el costo optimista observado durante la busqueda.
-    mejores = tabla.sort_values("C_tot_estimado").head(3).copy()
+    mejores = tabla.sort_values("C_tot_estimado").head(3)
+
+    base = resumen[resumen["etiqueta"] == "BASE"]
+    if base.empty:
+        raise ValueError("No encuentro la configuración BASE en resumen_muestras_2c.csv.")
 
     sistemas = [{
         "etiqueta": "BASE",
         "x": tuple(X0),
-        "origen": "Configuracion base",
-        "C_verificacion_2c": float(
-            muestras.loc[muestras["etiqueta"] == "BASE", "C_tot_estimado"].iloc[0]
-        ),
+        "origen": "Configuración base",
+        "costo_2c": float(base.iloc[0]["C_tot_estimado"]),
     }]
 
     for _, fila in mejores.iterrows():
@@ -198,231 +209,349 @@ def cargar_sistemas() -> tuple[list[dict], pd.DataFrame]:
             "etiqueta": str(fila["etiqueta"]),
             "x": tuple(ast.literal_eval(str(fila["x"]))),
             "origen": str(fila.get("origenes", fila.get("metodos_origen", "Candidato 2.c"))),
-            "C_verificacion_2c": float(fila["C_tot_estimado"]),
+            "costo_2c": float(fila["C_tot_estimado"]),
         })
 
     if len({s["x"] for s in sistemas}) != K_SISTEMAS:
         raise ValueError("La base y los tres candidatos no son configuraciones distintas.")
 
-    return sistemas, mejores
+    return sistemas
 
 
 # ---------------------------------------------------------------------
-# RINOTT + EVALUADOR E2
+# OBSERVACIONES PARA RINOTT: BLOQUES E2 INDEPENDIENTES
 # ---------------------------------------------------------------------
 
-def estimar_costo(registros: pd.DataFrame) -> dict:
-    resultado = ev.estimar(registros)
-    return resultado["C_tot"]
+def estimar_bloque_e2(registros: pd.DataFrame) -> dict:
+    """Devuelve la estimación E2 de costo para un bloque de jornadas."""
+    salida = ev.estimar(registros)
+    costo = salida["C_tot"]
+    return {
+        "estimacion": float(costo["est"]),
+        "varianza_e2": float(costo["var"]),
+        "error_estandar_e2": float(np.sqrt(costo["var"])),
+        "n_estratos": int(salida["n_estratos"]),
+        "n_jornadas": int(len(registros)),
+    }
 
 
-def simular_sistema(x: tuple, semillas: list[int]) -> pd.DataFrame:
-    return ev.simular(x=x, semillas=semillas, procesos=PROCESOS)
+def simular_bloque(x: tuple, semillas: list[int]) -> pd.DataFrame:
+    if len(semillas) != JORNADAS_POR_BLOQUE:
+        raise ValueError("Cada bloque debe contener exactamente 50 jornadas.")
+    registros = ev.simular(x=x, semillas=semillas, procesos=PROCESOS)
+    if len(registros) != JORNADAS_POR_BLOQUE:
+        raise RuntimeError("El simulador no devolvió las 50 jornadas esperadas.")
+    return registros
 
 
 def ejecutar() -> None:
-    salida = carpeta_salida()
-    sistemas, mejores = cargar_sistemas()
+    salida = crear_carpeta_salida()
+    sistemas = cargar_sistemas()
 
-    print("\n" + "=" * 72)
-    print("PARTE 2.d — RANKING & SELECTION: PROCEDIMIENTO DE RINOTT")
-    print("=" * 72)
-    print(f"Alfa: {ALFA}")
-    print(f"Zona de indiferencia delta: ${DELTA_CLP:,.0f} CLP/jornada")
-    print(f"Piloto n0: {N0} jornadas por sistema")
-    print(f"Numero de sistemas k: {K_SISTEMAS}")
-    print(f"Constante h de Rinott: {H_RINOTT}")
-    print("\nSistemas que se compararan:")
+    print("\n" + "=" * 76)
+    print("PARTE 2.d — RANKING & SELECTION CON RINOTT Y BLOQUES E2")
+    print("=" * 76)
+    print(f"alpha = {ALFA}")
+    print(f"delta = ${DELTA_CLP:,.0f} CLP/jornada")
+    print(f"Sistemas k = {K_SISTEMAS}")
+    print(f"Bloques piloto n0 = {N0_BLOQUES}")
+    print(f"Jornadas por bloque = {JORNADAS_POR_BLOQUE}")
+    print(f"h de Rinott = {H_RINOTT}")
+    print("\nSistemas seleccionados desde la verificación 2.c:")
     for s in sistemas:
         print(
             f"  {s['etiqueta']}: x={s['x']} | "
-            f"costo verificacion 2.c=${s['C_verificacion_2c']:,.2f}"
+            f"Costo 2.c=${s['costo_2c']:,.2f}"
         )
 
-    # Asegurar semillas nuevas respecto de busqueda, validacion y 2.c.
+    # Se reserva espacio para piloto + posibles bloques adicionales.
+    # Se elige un rango inicial sin colisiones con semillas registradas.
     usadas = semillas_ya_utilizadas()
-    total_piloto = K_SISTEMAS * N0
-    semilla = siguiente_rango_libre(usadas, SEMILLA_INICIAL, total_piloto)
+    max_bloques_estimado = 20_000
+    cantidad_reserva = (
+        K_SISTEMAS * max_bloques_estimado * JORNADAS_POR_BLOQUE
+    )
+    semilla_actual = primer_rango_libre(
+        usadas, SEMILLA_INICIAL, cantidad_reserva
+    )
 
-    registros: dict[str, pd.DataFrame] = {}
-    resumen_piloto = []
-    semilla_actual = semilla
+    bloques_por_sistema: dict[str, list[dict]] = {
+        s["etiqueta"]: [] for s in sistemas
+    }
+    jornadas_por_sistema: dict[str, list[pd.DataFrame]] = {
+        s["etiqueta"]: [] for s in sistemas
+    }
+    filas_piloto = []
 
-    print("\nETAPA 1: simulacion piloto")
-    for sistema in sistemas:
-        semillas = list(range(semilla_actual, semilla_actual + N0))
-        semilla_actual += N0
-        nuevas = simular_sistema(sistema["x"], semillas)
-        registros[sistema["etiqueta"]] = nuevas
-
-        est = estimar_costo(nuevas)
-        # E2 entrega Var(media estratificada). Se convierte a desviacion
-        # equivalente de una observacion: S_i = sqrt(n0 * Var(E2)).
-        s_equiv = float(np.sqrt(max(0.0, N0 * est["var"])))
-
-        resumen_piloto.append({
-            "etiqueta": sistema["etiqueta"],
-            "x": str(sistema["x"]),
-            "n0": N0,
-            "semilla_inicial": semillas[0],
-            "semilla_final": semillas[-1],
-            "n_estratos_E2": int(ev.estimar(nuevas)["n_estratos"]),
-            "C_tot_piloto_E2": float(est["est"]),
-            "var_C_tot_E2": float(est["var"]),
-            "S_i_equivalente": s_equiv,
-            "n_jornadas_verificacion_2c": 500,
-            "C_verificacion_2c": sistema["C_verificacion_2c"],
-        })
-        print(
-            f"  {sistema['etiqueta']}: C_E2=${est['est']:,.2f}, "
-            f"S_i equivalente=${s_equiv:,.2f}"
-        )
-
-    # Etapa 2: n_i total de Rinott. h corresponde exactamente a
-    # alpha=.05, n0=50 y k=4 en la tabla mostrada en el Cap. 8.
-    df_piloto = pd.DataFrame(resumen_piloto)
-    tamanos = []
-    for fila in resumen_piloto:
-        n_objetivo = max(
-            N0,
-            int(np.ceil((H_RINOTT * fila["S_i_equivalente"] / DELTA_CLP) ** 2)),
-        )
-        tamanos.append({
-            "etiqueta": fila["etiqueta"],
-            "x": fila["x"],
-            "n0": N0,
-            "S_i_equivalente": fila["S_i_equivalente"],
-            "h_Rinott": H_RINOTT,
-            "delta_CLP": DELTA_CLP,
-            "n_total_Rinott": n_objetivo,
-            "n_adicionales": n_objetivo - N0,
-        })
-
-    df_tamanos = pd.DataFrame(tamanos)
-    print("\nETAPA 2: tamanos muestrales y simulaciones adicionales")
-    for fila in tamanos:
-        etiqueta = fila["etiqueta"]
-        n_extra = int(fila["n_adicionales"])
-        print(f"  {etiqueta}: n_i={fila['n_total_Rinott']} (adicionales={n_extra})")
-        if n_extra > 0:
-            semillas = list(range(semilla_actual, semilla_actual + n_extra))
-            semilla_actual += n_extra
-            adicionales = simular_sistema(
-                next(s["x"] for s in sistemas if s["etiqueta"] == etiqueta),
-                semillas,
-            )
-            registros[etiqueta] = pd.concat(
-                [registros[etiqueta], adicionales], ignore_index=True
-            )
-
-    # Estimacion final E2 con piloto + adicionales.
-    resumen_final = []
-    medias = {}
+    print("\nETAPA 1: generación de bloques piloto")
     for sistema in sistemas:
         etiqueta = sistema["etiqueta"]
-        reg = registros[etiqueta]
-        est = estimar_costo(reg)
-        medias[etiqueta] = float(est["est"])
-        resumen_final.append({
+        for b in range(1, N0_BLOQUES + 1):
+            semillas = list(
+                range(
+                    semilla_actual,
+                    semilla_actual + JORNADAS_POR_BLOQUE,
+                )
+            )
+            semilla_actual += JORNADAS_POR_BLOQUE
+
+            registros = simular_bloque(sistema["x"], semillas)
+            estimacion = estimar_bloque_e2(registros)
+
+            bloque = {
+                "etiqueta": etiqueta,
+                "bloque": b,
+                "semilla_inicial": semillas[0],
+                "semilla_final": semillas[-1],
+                **estimacion,
+            }
+            bloques_por_sistema[etiqueta].append(bloque)
+            jornadas_por_sistema[etiqueta].append(registros)
+
+            filas_piloto.append(bloque)
+            print(
+                f"  {etiqueta} — bloque {b:02d}/{N0_BLOQUES}: "
+                f"E2=${estimacion['estimacion']:,.2f}, "
+                f"estratos={estimacion['n_estratos']}"
+            )
+
+    # Calcular S_i entre las n0 estimaciones E2 independientes por sistema.
+    resumen_piloto = []
+    tamanos = []
+
+    for sistema in sistemas:
+        etiqueta = sistema["etiqueta"]
+        valores = np.array(
+            [b["estimacion"] for b in bloques_por_sistema[etiqueta]],
+            dtype=float,
+        )
+        if len(valores) != N0_BLOQUES:
+            raise RuntimeError(f"Faltan bloques piloto para {etiqueta}.")
+
+        s_i = float(np.std(valores, ddof=1))
+        media_piloto = float(np.mean(valores))
+        n_objetivo = max(
+            N0_BLOQUES,
+            int(np.ceil((H_RINOTT * s_i / DELTA_CLP) ** 2)),
+        )
+
+        resumen_piloto.append({
+            "etiqueta": etiqueta,
+            "x": str(sistema["x"]),
+            "n0_bloques": N0_BLOQUES,
+            "jornadas_por_bloque": JORNADAS_POR_BLOQUE,
+            "jornadas_piloto": N0_BLOQUES * JORNADAS_POR_BLOQUE,
+            "media_bloques_E2": media_piloto,
+            "S_i_bloques_E2": s_i,
+            "min_estratos_bloques": min(
+                b["n_estratos"] for b in bloques_por_sistema[etiqueta]
+            ),
+            "max_estratos_bloques": max(
+                b["n_estratos"] for b in bloques_por_sistema[etiqueta]
+            ),
+            "costo_verificacion_2c": sistema["costo_2c"],
+        })
+
+        tamanos.append({
+            "etiqueta": etiqueta,
+            "x": str(sistema["x"]),
+            "n0_bloques": N0_BLOQUES,
+            "S_i_bloques_E2": s_i,
+            "h_Rinott": H_RINOTT,
+            "delta_CLP": DELTA_CLP,
+            "n_total_bloques": n_objetivo,
+            "bloques_adicionales": n_objetivo - N0_BLOQUES,
+            "jornadas_totales_objetivo": n_objetivo * JORNADAS_POR_BLOQUE,
+        })
+
+    print("\nETAPA 2: tamaños muestrales")
+    for fila in tamanos:
+        print(
+            f"  {fila['etiqueta']}: S_i=${fila['S_i_bloques_E2']:,.2f}; "
+            f"n_i={fila['n_total_bloques']} bloques "
+            f"({fila['jornadas_totales_objetivo']} jornadas)"
+        )
+
+    # Completar bloques adicionales requeridos por Rinott.
+    print("\nETAPA 3: simulaciones adicionales")
+    for sistema in sistemas:
+        etiqueta = sistema["etiqueta"]
+        objetivo = next(
+            t["n_total_bloques"] for t in tamanos
+            if t["etiqueta"] == etiqueta
+        )
+        actuales = len(bloques_por_sistema[etiqueta])
+
+        for b in range(actuales + 1, objetivo + 1):
+            semillas = list(
+                range(
+                    semilla_actual,
+                    semilla_actual + JORNADAS_POR_BLOQUE,
+                )
+            )
+            semilla_actual += JORNADAS_POR_BLOQUE
+
+            registros = simular_bloque(sistema["x"], semillas)
+            estimacion = estimar_bloque_e2(registros)
+            bloque = {
+                "etiqueta": etiqueta,
+                "bloque": b,
+                "semilla_inicial": semillas[0],
+                "semilla_final": semillas[-1],
+                **estimacion,
+            }
+            bloques_por_sistema[etiqueta].append(bloque)
+            jornadas_por_sistema[etiqueta].append(registros)
+            print(
+                f"  {etiqueta} — bloque adicional {b}: "
+                f"E2=${estimacion['estimacion']:,.2f}"
+            )
+
+    # Resultados finales: promedio de las observaciones-bloque E2.
+    # Esta es la media que corresponde al procedimiento de Rinott aplicado
+    # a las observaciones independientes definidas en el diseño.
+    medias_finales = {}
+    resultados_finales = []
+
+    for sistema in sistemas:
+        etiqueta = sistema["etiqueta"]
+        bloques = bloques_por_sistema[etiqueta]
+        valores = np.array([b["estimacion"] for b in bloques], dtype=float)
+
+        media = float(np.mean(valores))
+        s_final = float(np.std(valores, ddof=1)) if len(valores) > 1 else np.nan
+        se = float(s_final / np.sqrt(len(valores)))
+        medias_finales[etiqueta] = media
+
+        resultados_finales.append({
             "etiqueta": etiqueta,
             "x": str(sistema["x"]),
             "origen": sistema["origen"],
-            "n_jornadas_finales": len(reg),
-            "n_estratos_E2": int(ev.estimar(reg)["n_estratos"]),
-            "C_tot_E2_final": float(est["est"]),
-            "var_C_tot_E2": float(est["var"]),
-            "error_estandar_E2": float(np.sqrt(est["var"])),
-            "IC95_inferior_E2": float(est["ic"][0]),
-            "IC95_superior_E2": float(est["ic"][1]),
-            "C_verificacion_2c": sistema["C_verificacion_2c"],
+            "n_bloques_finales": len(bloques),
+            "jornadas_por_bloque": JORNADAS_POR_BLOQUE,
+            "n_jornadas_fisicas": len(bloques) * JORNADAS_POR_BLOQUE,
+            "C_tot_promedio_bloques_E2": media,
+            "S_final_bloques": s_final,
+            "error_estandar_media_bloques": se,
+            "C_verificacion_2c": sistema["costo_2c"],
         })
 
-    ganador = min(resumen_final, key=lambda r: r["C_tot_E2_final"])
-    mejor_media = float(ganador["C_tot_E2_final"])
-
-    # Intervalos MCB para minimizacion, segun el paso 6 de Rinott del Cap. 8:
-    # [min{0, Xi - min_{l != i} Xl - delta},
-    #  max{0, Xi - min_{l != i} Xl + delta}].
-    for fila in resumen_final:
-        otros = [medias[e] for e in medias if e != fila["etiqueta"]]
-        min_otros = min(otros)
-        diferencia = fila["C_tot_E2_final"] - min_otros
-        fila["mejor_costo_otras_configuraciones"] = min_otros
+    # Intervalos MCB de Rinott para minimización, según el capítulo 8.
+    for fila in resultados_finales:
+        otros = [
+            valor for etiqueta, valor in medias_finales.items()
+            if etiqueta != fila["etiqueta"]
+        ]
+        mejor_otra = min(otros)
+        diferencia = fila["C_tot_promedio_bloques_E2"] - mejor_otra
+        fila["mejor_costo_otra_configuracion"] = mejor_otra
         fila["diferencia_vs_mejor_otra"] = diferencia
         fila["MCB_inferior_Rinott"] = min(0.0, diferencia - DELTA_CLP)
         fila["MCB_superior_Rinott"] = max(0.0, diferencia + DELTA_CLP)
+
+    ganador = min(
+        resultados_finales,
+        key=lambda r: r["C_tot_promedio_bloques_E2"],
+    )
+    for fila in resultados_finales:
         fila["seleccionada"] = fila["etiqueta"] == ganador["etiqueta"]
 
-    df_final = pd.DataFrame(resumen_final).sort_values("C_tot_E2_final")
-    jornadas_totales = sum(len(df) for df in registros.values())
+    df_bloques = pd.DataFrame(
+        [b for lista in bloques_por_sistema.values() for b in lista]
+    )
+    df_piloto = pd.DataFrame(resumen_piloto)
+    df_tamanos = pd.DataFrame(tamanos)
+    df_final = pd.DataFrame(resultados_finales).sort_values(
+        "C_tot_promedio_bloques_E2"
+    )
 
-    # Guardar archivos y registros por sistema.
+    # Guardar jornadas físicas por sistema y bloque.
+    carpeta_jornadas = salida / "jornadas"
+    carpeta_jornadas.mkdir(parents=True, exist_ok=True)
+    for etiqueta, lista in jornadas_por_sistema.items():
+        partes = []
+        for i, registros in enumerate(lista, start=1):
+            copia = registros.copy()
+            copia.insert(0, "bloque", i)
+            copia.insert(0, "etiqueta", etiqueta)
+            partes.append(copia)
+        pd.concat(partes, ignore_index=True).to_csv(
+            carpeta_jornadas / f"jornadas_{etiqueta}.csv",
+            index=False,
+        )
+
+    df_bloques.to_csv(salida / "estimaciones_por_bloque.csv", index=False)
     df_piloto.to_csv(salida / "resultados_piloto.csv", index=False)
     df_tamanos.to_csv(salida / "tamanos_muestrales.csv", index=False)
     df_final.to_csv(salida / "resultados_finales.csv", index=False)
 
-    carpeta_jornadas = salida / "jornadas"
-    carpeta_jornadas.mkdir(exist_ok=True)
-    for etiqueta, reg in registros.items():
-        reg.to_csv(carpeta_jornadas / f"jornadas_{etiqueta}.csv", index=False)
-
-    semillas_usadas = []
-    for etiqueta, reg in registros.items():
-        if "semilla" in reg.columns:
-            semillas_usadas.extend(
-                {"etiqueta": etiqueta, "semilla": int(s)}
-                for s in reg["semilla"].tolist()
-            )
-    pd.DataFrame(semillas_usadas).to_csv(
+    # Registro de semillas utilizadas.
+    semillas_registro = []
+    for etiqueta, lista in jornadas_por_sistema.items():
+        for bloque_num, registros in enumerate(lista, start=1):
+            for semilla in registros["semilla"].astype(int):
+                semillas_registro.append({
+                    "etiqueta": etiqueta,
+                    "bloque": bloque_num,
+                    "semilla": semilla,
+                })
+    pd.DataFrame(semillas_registro).to_csv(
         salida / "semillas_utilizadas.csv", index=False
     )
 
-    texto = [
-        "PARTE 2.d — RANKING & SELECTION (RINOTT)",
-        "=" * 58,
-        f"Alfa: {ALFA}",
-        f"Zona de indiferencia: ${DELTA_CLP:,.0f} CLP por jornada",
-        f"Piloto: n0={N0} por sistema",
-        f"Sistemas: k={K_SISTEMAS}",
-        f"Constante h: {H_RINOTT} (tabla de Rinott, alfa=0.05, n0=50, k=4)",
-        "Estimador de costo: E2, post-estratificacion por N.",
-        "Muestras independientes entre sistemas; no se utilizaron CRN.",
-        "Semillas nuevas y disjuntas de las etapas anteriores.",
-        f"Jornadas fisicas totales R&S: {jornadas_totales}",
+    total_jornadas = sum(
+        len(df) for lista in jornadas_por_sistema.values() for df in lista
+    )
+
+    lineas = [
+        "PARTE 2.d — RANKING & SELECTION CON RINOTT Y BLOQUES E2",
+        "=" * 68,
+        f"alpha = {ALFA}",
+        f"Zona de indiferencia delta = ${DELTA_CLP:,.0f} CLP/jornada",
+        f"Sistemas k = {K_SISTEMAS}",
+        f"Bloques piloto n0 = {N0_BLOQUES}",
+        f"Jornadas por bloque = {JORNADAS_POR_BLOQUE}",
+        f"h = {H_RINOTT} (Bank 1998, tabla 8.3; alpha=0.05, n0=10, k=4)",
+        "Una observacion de Rinott = una estimacion E2 sobre 50 jornadas.",
+        "Los bloques usan semillas disjuntas; no se utilizaron CRN.",
+        f"Total de jornadas fisicas simuladas = {total_jornadas}",
         "",
-        "CONFIGURACIONES COMPARADAS:",
+        "RESULTADOS FINALES:",
     ]
-    for fila in resumen_final:
-        texto.append(
-            f"{fila['etiqueta']}: x={fila['x']}, "
-            f"n={fila['n_jornadas_finales']}, "
-            f"C_E2=${fila['C_tot_E2_final']:,.2f}"
+    for fila in df_final.to_dict("records"):
+        lineas.append(
+            f"{fila['etiqueta']}: x={fila['x']}; "
+            f"bloques={fila['n_bloques_finales']}; "
+            f"jornadas={fila['n_jornadas_fisicas']}; "
+            f"C_E2=${fila['C_tot_promedio_bloques_E2']:,.2f}"
         )
-    texto += [
+    lineas += [
         "",
         f"CONFIGURACION SELECCIONADA: {ganador['etiqueta']}",
-        f"x={ganador['x']}",
-        f"Costo E2 final=${ganador['C_tot_E2_final']:,.2f} CLP/jornada",
+        f"x = {ganador['x']}",
+        f"Costo promedio de bloques E2 = "
+        f"${ganador['C_tot_promedio_bloques_E2']:,.2f} CLP/jornada",
         "",
-        "La seleccion se realiza minimizando el costo promedio final.",
-        "Los intervalos MCB se incluyen en resultados_finales.csv.",
-        "La zona delta define diferencias de costo menores a ese umbral como",
-        "practicamente despreciables para el procedimiento de seleccion.",
+        "La seleccion minimiza el promedio de las estimaciones E2 por bloque.",
+        "Los intervalos MCB se reportan en resultados_finales.csv.",
     ]
-    (salida / "resumen_2d.txt").write_text("\n".join(texto), encoding="utf-8")
-
-    print("\n" + "=" * 72)
-    print("RESULTADO FINAL")
-    print("=" * 72)
-    print(df_final[[
-        "etiqueta", "C_tot_E2_final", "n_jornadas_finales",
-        "MCB_inferior_Rinott", "MCB_superior_Rinott", "seleccionada"
-    ]].to_string(index=False))
-    print(
-        f"\nSeleccion: {ganador['etiqueta']} — x={ganador['x']} "
-        f"— costo=${ganador['C_tot_E2_final']:,.2f} CLP/jornada"
+    (salida / "resumen_2d.txt").write_text(
+        "\n".join(lineas), encoding="utf-8"
     )
-    print(f"Jornadas fisicas totales: {jornadas_totales}")
+
+    print("\n" + "=" * 76)
+    print("RESULTADO FINAL")
+    print("=" * 76)
+    print(df_final[[
+        "etiqueta",
+        "n_bloques_finales",
+        "n_jornadas_fisicas",
+        "C_tot_promedio_bloques_E2",
+        "MCB_inferior_Rinott",
+        "MCB_superior_Rinott",
+        "seleccionada",
+    ]].to_string(index=False))
+    print(f"\nJornadas físicas simuladas: {total_jornadas}")
     print(f"Resultados guardados en: {salida}")
 
 
