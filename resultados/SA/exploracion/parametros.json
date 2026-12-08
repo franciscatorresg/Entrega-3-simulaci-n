@@ -1,0 +1,22 @@
+{
+    "d_base": 0.12048064783849688,
+    "presupuesto": 4000,
+    "temperatura": 30000,
+    "penalizacion": 10000000,
+    "n_jornadas": 10,
+    "semilla_inicio": 2000000,
+    "semilla_sa": 123,
+    "procesos": 1,
+    "x_final": [
+        1,
+        0,
+        0,
+        0,
+        4,
+        3
+    ],
+    "jornadas_consumidas": 4000,
+    "iteraciones": 200,
+    "configuraciones_distintas": 146,
+    "candidatos_factibles": 3
+}
