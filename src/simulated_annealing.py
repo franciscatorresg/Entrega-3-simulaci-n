@@ -68,8 +68,8 @@ def acumular_jornadas(x, semillas, registros, procesos=1):
     else:
         registros[x] = nuevas
 
-    # Estimar utilizando todas las jornadas acumuladas
-    return ev.estimar(registros[x])
+    # Estimar utilizando las nuevas jornadas de la iteración
+    return ev.estimar(nuevas)
 
 
 class GestorSemillas:
@@ -233,7 +233,8 @@ def ejecutar_sa(
         # 7. Actualizar configuración actual
         if aceptado:
             actual = vecino
-
+        resumen = resumir_configuraciones(registros, d_base)
+        mejor = resumen[resumen["factible"]].iloc[0]
         # 8. Registrar resultados de la iteración
         historial.append({
             "iteracion": iteracion,
@@ -241,8 +242,8 @@ def ejecutar_sa(
             "x_anterior": anterior,
             "x_vecino": vecino,
             "x_actual": actual,
-            "C_actual": est_actual["C_tot"]["est"],
-            "D_actual": est_actual["D_adm"]["est"],
+            "C_anterior": est_actual["C_tot"]["est"],
+            "D_anterior": est_actual["D_adm"]["est"],
             "C_vecino": est_vecino["C_tot"]["est"],
             "D_vecino": est_vecino["D_adm"]["est"],
             "F_actual": f_actual,
@@ -254,7 +255,9 @@ def ejecutar_sa(
             "vecino_factible": es_factible(
                 vecino, est_vecino, d_base
             ),
-            "configuraciones_evaluadas": len(registros)
+            "configuraciones_evaluadas": len(registros),
+            "mejor_x": mejor["x"],
+            "mejor_costo_factible": mejor["C_tot"],
         })
 
     return {
