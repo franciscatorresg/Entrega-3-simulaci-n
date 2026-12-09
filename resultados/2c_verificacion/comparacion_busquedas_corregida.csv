@@ -1,0 +1,5 @@
+metodo,fase,iteraciones,evaluaciones,jornadas_busqueda,jornadas_auxiliares,jornadas_totales,configuraciones_distintas,configuraciones_factibles,mejor_x,mejor_costo,insatisfaccion,jornadas_mejor_x,reduccion_costo_pct
+SA,exploracion,200,400,4000,500,4500,146,146,"(0, 0, 0, 3, 1, 0)",953469.1731977272,0.0960849368443351,30,3.3738345906858402
+SA,precision,40,80,4000,500,4500,34,34,"(0, 0, 0, 0, 0, 0)",991997.257484318,0.1212134875135527,50,-0.5306660998761764
+Optuna,exploracion,400,400,4000,500,4500,150,150,"(0, 0, 0, 4, 4, 4)",970659.3928666264,0.0883825169162638,10,1.6317488936949405
+Optuna,precision,80,80,4000,500,4500,43,43,"(0, 0, 0, 2, 4, 4)",971003.5816803528,0.0888562117703889,50,1.5968682219521662
