@@ -4,3 +4,4 @@ __pycache__/
 .DS_Store
 prueba_*.csv
 src.zip
+resultados/SA/prueba_01/
