@@ -21,4 +21,3 @@ x = (0, 0, 0, 2, 5, 0)
 Costo promedio de bloques E2 = $984,391.58 CLP/jornada
 
 La seleccion minimiza el promedio de las estimaciones E2 por bloque.
-Los intervalos MCB se reportan en resultados_finales.csv.

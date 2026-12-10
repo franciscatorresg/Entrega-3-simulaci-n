@@ -138,6 +138,42 @@ def primer_rango_libre(usadas: set[int], inicio: int, cantidad: int) -> int:
     return candidato
 
 
+def cargar_plan_semillas_guardado(ruta: Path, sistemas: list[dict]) -> dict[str, dict[int, list[int]]] | None:
+    """
+    Si existe el registro de semillas de una ejecución anterior, lo carga para
+    reproducir exactamente los mismos bloques en lugar de generar semillas nuevas.
+    Devuelve None si no existe un plan completo y compatible.
+    """
+    if not ruta.exists():
+        return None
+
+    try:
+        df = pd.read_csv(ruta)
+        requeridas = {"etiqueta", "bloque", "semilla"}
+        if not requeridas.issubset(df.columns):
+            return None
+
+        etiquetas = {s["etiqueta"] for s in sistemas}
+        if set(df["etiqueta"].astype(str).unique()) != etiquetas:
+            return None
+
+        plan: dict[str, dict[int, list[int]]] = {}
+        for etiqueta, grupo in df.groupby("etiqueta"):
+            plan[str(etiqueta)] = {}
+            for bloque, filas in grupo.groupby("bloque"):
+                semillas = pd.to_numeric(filas["semilla"], errors="raise").astype(int).tolist()
+                if len(semillas) != JORNADAS_POR_BLOQUE or len(set(semillas)) != JORNADAS_POR_BLOQUE:
+                    return None
+                plan[str(etiqueta)][int(bloque)] = semillas
+
+        for etiqueta in etiquetas:
+            if etiqueta not in plan or any(b not in plan[etiqueta] for b in range(1, N0_BLOQUES + 1)):
+                return None
+        return plan
+    except Exception:
+        return None
+
+
 # ---------------------------------------------------------------------
 # SELECCIÓN DE SISTEMAS A PARTIR DE LA VERIFICACIÓN 2.c
 # ---------------------------------------------------------------------
@@ -264,16 +300,30 @@ def ejecutar() -> None:
             f"Costo 2.c=${s['costo_2c']:,.2f}"
         )
 
-    # Se reserva espacio para piloto + posibles bloques adicionales.
-    # Se elige un rango inicial sin colisiones con semillas registradas.
+    # Si existe el registro de semillas de la entrega, se reutiliza para que
+    # una nueva ejecución reproduzca los mismos resultados del informe.
+    ruta_semillas_guardadas = salida / "semillas_utilizadas.csv"
+    plan_semillas = cargar_plan_semillas_guardado(ruta_semillas_guardadas, sistemas)
     usadas = semillas_ya_utilizadas()
-    max_bloques_estimado = 20_000
-    cantidad_reserva = (
-        K_SISTEMAS * max_bloques_estimado * JORNADAS_POR_BLOQUE
-    )
-    semilla_actual = primer_rango_libre(
-        usadas, SEMILLA_INICIAL, cantidad_reserva
-    )
+
+    if plan_semillas is not None:
+        semillas_plan = {
+            semilla
+            for por_bloque in plan_semillas.values()
+            for lista in por_bloque.values()
+            for semilla in lista
+        }
+        semilla_actual = max(usadas | semillas_plan, default=SEMILLA_INICIAL - 1) + 1
+        print("\nSe reutilizará semillas_utilizadas.csv para reproducir la ejecución guardada.")
+    else:
+        max_bloques_estimado = 20_000
+        cantidad_reserva = (
+            K_SISTEMAS * max_bloques_estimado * JORNADAS_POR_BLOQUE
+        )
+        semilla_actual = primer_rango_libre(
+            usadas, SEMILLA_INICIAL, cantidad_reserva
+        )
+        print("\nNo hay un registro completo de semillas; se generará una ejecución nueva.")
 
     bloques_por_sistema: dict[str, list[dict]] = {
         s["etiqueta"]: [] for s in sistemas
@@ -287,13 +337,16 @@ def ejecutar() -> None:
     for sistema in sistemas:
         etiqueta = sistema["etiqueta"]
         for b in range(1, N0_BLOQUES + 1):
-            semillas = list(
-                range(
-                    semilla_actual,
-                    semilla_actual + JORNADAS_POR_BLOQUE,
+            if plan_semillas is not None:
+                semillas = plan_semillas[etiqueta][b]
+            else:
+                semillas = list(
+                    range(
+                        semilla_actual,
+                        semilla_actual + JORNADAS_POR_BLOQUE,
+                    )
                 )
-            )
-            semilla_actual += JORNADAS_POR_BLOQUE
+                semilla_actual += JORNADAS_POR_BLOQUE
 
             registros = simular_bloque(sistema["x"], semillas)
             estimacion = estimar_bloque_e2(registros)
@@ -410,7 +463,6 @@ def ejecutar() -> None:
     # Resultados finales: promedio de las observaciones-bloque E2.
     # Esta es la media que corresponde al procedimiento de Rinott aplicado
     # a las observaciones independientes definidas en el diseño.
-    medias_finales = {}
     resultados_finales = []
 
     for sistema in sistemas:
@@ -421,7 +473,6 @@ def ejecutar() -> None:
         media = float(np.mean(valores))
         s_final = float(np.std(valores, ddof=1)) if len(valores) > 1 else np.nan
         se = float(s_final / np.sqrt(len(valores)))
-        medias_finales[etiqueta] = media
 
         resultados_finales.append({
             "etiqueta": etiqueta,
@@ -435,19 +486,6 @@ def ejecutar() -> None:
             "error_estandar_media_bloques": se,
             "C_verificacion_2c": sistema["costo_2c"],
         })
-
-    # Intervalos MCB de Rinott para minimización, según el capítulo 8.
-    for fila in resultados_finales:
-        otros = [
-            valor for etiqueta, valor in medias_finales.items()
-            if etiqueta != fila["etiqueta"]
-        ]
-        mejor_otra = min(otros)
-        diferencia = fila["C_tot_promedio_bloques_E2"] - mejor_otra
-        fila["mejor_costo_otra_configuracion"] = mejor_otra
-        fila["diferencia_vs_mejor_otra"] = diferencia
-        fila["MCB_inferior_Rinott"] = min(0.0, diferencia - DELTA_CLP)
-        fila["MCB_superior_Rinott"] = max(0.0, diferencia + DELTA_CLP)
 
     ganador = min(
         resultados_finales,
@@ -533,7 +571,6 @@ def ejecutar() -> None:
         f"${ganador['C_tot_promedio_bloques_E2']:,.2f} CLP/jornada",
         "",
         "La seleccion minimiza el promedio de las estimaciones E2 por bloque.",
-        "Los intervalos MCB se reportan en resultados_finales.csv.",
     ]
     (salida / "resumen_2d.txt").write_text(
         "\n".join(lineas), encoding="utf-8"
@@ -547,8 +584,6 @@ def ejecutar() -> None:
         "n_bloques_finales",
         "n_jornadas_fisicas",
         "C_tot_promedio_bloques_E2",
-        "MCB_inferior_Rinott",
-        "MCB_superior_Rinott",
         "seleccionada",
     ]].to_string(index=False))
     print(f"\nJornadas físicas simuladas: {total_jornadas}")
